@@ -1,0 +1,112 @@
+package scrypt
+
+import octets
+import std.fs
+import std.parse
+
+fn word(&from octets.Reader) String {
+    var out = octets.New()
+    while true {
+        const byte = from.Byte() else {
+            panic("the vectors are cut short")
+        }
+        if byte == 32 || byte == 10 {
+            break
+        }
+        out.Push(byte)
+    }
+    const text = out.Text() else {
+        panic("the vectors are no text")
+    }
+    text
+}
+
+fn hex(value String) octets.Octets {
+    if value == "-" return octets.New()
+    const out = octets.FromHex(value) else {
+        panic("not hexadecimal")
+    }
+    out
+}
+
+fn number(value String) u64 {
+    const out = parse.U64(value) else {
+        panic("no number: " + value)
+    }
+    out
+}
+
+fn derived(
+    password octets.Octets,
+    salt octets.Octets,
+    cost Cost,
+    size usize
+) String {
+    const out = Derive(
+        password,
+        salt,
+        cost,
+        size,
+        67108864
+    ) else reason {
+        return reason
+    }
+    out.Hex()
+}
+
+test "keys are those of Python" {
+    const file = fs.ReadBytesSync("testdata/vectors.txt", 1048576) else {
+        panic("cannot read the vectors")
+    }
+    const all = octets.FromBytes(file)
+    var from = octets.Read($all)
+    var seen = 0
+    while from.Left() > 0 {
+        const password = hex(word(&from))
+        const salt = hex(word(&from))
+        const cost = Cost {
+            LogN = number(word(&from))
+            R = number(word(&from))
+            P = number(word(&from))
+        }
+        const right = word(&from)
+        const size = hex(right).Len()
+        expect(derived(password, salt, cost, size) == right)
+        seen += 1
+    }
+    expect(seen == 60)
+}
+
+test "the key of RFC 7914" {
+    const cost = Cost { LogN = 14 R = 8 P = 1 }
+    const key = derived(
+        octets.FromText("pleaseletmein"),
+        octets.FromText("SodiumChloride"),
+        cost,
+        64
+    )
+    expect(key == "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6" +
+        "545da1f2d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b" +
+        "45575887")
+}
+
+fn isKey(value String) bool {
+    octets.FromHex(value).IsSome()
+}
+
+test "costs have limits" {
+    const none = octets.New()
+    const wrong = [
+        Cost { LogN = 0 R = 8 P = 1 }, Cost { LogN = 31 R = 8 P = 1 },
+        Cost { LogN = 64 R = 8 P = 1 }, Cost { LogN = 4 R = 0 P = 1 },
+        Cost { LogN = 4 R = 8 P = 0 }, Cost { LogN = 4 R = 1025 P = 1 }
+    ]
+    for cost in wrong {
+        expect(!isKey(derived(none, none, cost, 32)))
+    }
+    expect(Usual().Memory() == 134218752)
+    const much = derived(none, none, Usual(), 32)
+    expect(much == "the cost needs too much memory")
+    const tiny = Cost { LogN = 1 R = 1 P = 1 }
+    expect(derived(none, none, tiny, 0) != "")
+}

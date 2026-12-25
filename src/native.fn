@@ -1,0 +1,67 @@
+package scrypt
+
+import octets
+import std.bytes
+
+extern c fn bufferNative(size u64) *u8 as scrypt_buffer
+extern c fn releaseNative(buffer *u8, size u64) void as scrypt_release
+extern c fn deriveNative(
+    input *const u8,
+    size u64,
+    password u64,
+    n u64,
+    r u64,
+    p u64,
+    memory u64,
+    out *u8,
+    room u64
+) i32 as scrypt_derive
+
+// Runs the native function. Both buffers are wiped before they are freed.
+fn run(
+    password octets.Octets,
+    salt octets.Octets,
+    cost Cost,
+    size usize
+) Option<octets.Octets> {
+    var all = password.Copy()
+    all.Add(salt)
+    const input = all.Bytes()
+    const whole = u64.From(all.Len())
+    const first = u64.From(password.Len())
+    const room = u64.From(size)
+    var out Option<octets.Octets> = .None
+    // SAFETY: both buffers hold the sizes given until they are released.
+    unsafe {
+        const source = bufferNative(whole)
+        const target = bufferNative(room)
+        var code i32 = -1
+        match input.CopyToRaw(source, whole) {
+            Ok: {
+                code = deriveNative(
+                    source,
+                    whole,
+                    first,
+                    cost.Rounds(),
+                    cost.R,
+                    cost.P,
+                    cost.Memory() + 1048576,
+                    target,
+                    room
+                )
+            }
+            Err(error): {}
+        }
+        if code == 0 {
+            match bytes.CopyFromRaw(target, room) {
+                Ok(copy): {
+                    out = .Some(octets.FromBytes(copy))
+                }
+                Err(error): {}
+            }
+        }
+        releaseNative(source, whole)
+        releaseNative(target, room)
+    }
+    out
+}

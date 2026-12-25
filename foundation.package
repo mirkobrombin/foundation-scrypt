@@ -1,0 +1,11 @@
+format foundation.package/v1
+name scrypt
+version 0.1.0
+language 2
+fcs strict
+source src
+test_source tests
+native_source native/scrypt.c target linux
+native_link crypto target linux
+foreign c scrypt-native 0.1.0 path native abi c/v1
+dependency octets ^0.1.2 registry foundation

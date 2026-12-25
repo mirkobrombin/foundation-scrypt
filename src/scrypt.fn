@@ -1,0 +1,64 @@
+package scrypt
+
+import octets
+import std.concurrent
+
+// How much work and memory a guess of the password takes.
+@concurrent.Transferable()
+struct Cost {
+    // Holds how often the rounds double: 17 stands for 131072 of them.
+    LogN u64
+    // Holds the size of a block, which is nearly always 8.
+    R u64
+    // Holds how often all is done again, without more memory.
+    P u64
+
+    // Returns the rounds.
+    fn Rounds(self) u64 {
+        const one u64 = 1
+        one << self.LogN
+    }
+
+    // Returns the bytes of memory that are needed.
+    fn Memory(self) u64 {
+        128 * self.R * (self.Rounds() + self.P)
+    }
+
+    fn fault(self) String {
+        if self.LogN == 0 || self.LogN > 30 {
+            return "the rounds must double from 1 to 30 times"
+        }
+        if self.R == 0 || self.R > 1024 || self.P == 0 || self.P > 1024 {
+            return "the size and the repeats must go from 1 to 1024"
+        }
+        ""
+    }
+}
+
+// Returns a cost for passwords that people type in: 128 MiB, and a fraction of
+// a second.
+fn Usual() Cost {
+    Cost { LogN = 17 R = 8 P = 1 }
+}
+
+// Makes a key of a password and a salt. The same input makes the same key.
+// Costs that come with a file may ask for any amount of memory, so give the
+// most bytes that you are ready to spend.
+fn Derive(
+    password octets.Octets,
+    salt octets.Octets,
+    cost Cost,
+    size usize,
+    memory u64
+) Result<octets.Octets, String> {
+    const fault = cost.fault()
+    if fault != "" return .Err(fault)
+    if size == 0 || size > 1048576 {
+        return .Err("a key has from 1 to 1048576 bytes")
+    }
+    if cost.Memory() > memory return .Err("the cost needs too much memory")
+    const out = run(password, salt, cost, size) else {
+        return .Err("the library failed")
+    }
+    .Ok(out)
+}

@@ -1,0 +1,6 @@
+format foundation.lock/v1
+root scrypt 0.1.0
+target linux
+foreign c scrypt-native 0.1.0 path native abi c/v1 sha256:1cbf8d23e34312b569417184179d59ab1700d34603e336d06be3428f481fa3c2
+package octets 0.1.2 sha256:6fbd7d2185dda3d364a6ca64c6ab3f44ce1077075bf66ac3a1ce788deb78768f registry foundation
+edge scrypt octets
